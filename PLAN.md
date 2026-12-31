@@ -160,6 +160,6 @@ bench_llm.py 实测（2026-12-30，NVFP4 量化，enable_thinking=False）：
 ## 挂起事项（截至 2026-12-31）
 
 - **未 push**：f0f2ad0（M4-M9）起的全部本地提交（含 M10/M11 与 recorder 修复）领先 origin/master，git status 原生标 ahead。原因：github.com:443 直连超时（curl 可通但 git 不可达），用户暂缓；网络好时 `git push origin master` 补齐。
-- **刻意不入库**：gitignore＝models/ rag_store/ .venv/ samples/ eval/human/ .env audit.log __pycache__；info/exclude＝AGENTS.md 备忘录 debug_asr.py introspect.py probe_config.py。工作区无未提交项。
+- **刻意不入库**：gitignore＝models/ rag_store/ .venv/ samples/ eval/human/ .env audit.log __pycache__；info/exclude＝AGENTS.md 备忘录 debug_asr.py introspect.py probe_config.py。工作区无未提交项。获取方式：models/ 由 `python bootstrap.py` 一键下载（或 docs/INSTALL.md §2 手动 URL）；其余为本地生成（.env 自 .env.example 复制），无需下载。
 - **#476 部署决策待用户**：目标机/GPU、容器内 Pi provider 落点、镜像形态（自下载 vs 预烘焙）。
 - **唤醒词现状**：免唤醒词模式（VOICE_WAKE_WORDS 留空＝直通，实测期临时，见 M10/e855897）。
