@@ -11,7 +11,7 @@ services:
       - VOICE_LLM_API_KEY=${VOICE_LLM_API_KEY:-}
       - VOICE_WS_TOKEN=${VOICE_WS_TOKEN:-}
       - VOICE_MAX_CONNECTIONS=${VOICE_MAX_CONNECTIONS:-4}
-      - VOICE_WAKE_WORDS=${VOICE_WAKE_WORDS:-小皮}
+      - VOICE_WAKE_WORDS=${VOICE_WAKE_WORDS-小皮}  # 显式设空＝免唤醒词（无冒号：空值不触发默认）
       - RAG_ENABLED=${RAG_ENABLED:-1}
       - RAG_SOURCES=${RAG_SOURCES:-docs,*.py}
       - RAG_TOP_K=${RAG_TOP_K:-4}

@@ -31,13 +31,13 @@ def _load_dotenv():
             line = line.strip()
             if line and not line.startswith('#') and '=' in line:
                 k, _, v = line.partition('=')
-                os.environ.setdefault(k.strip(), v.strip())
+                os.environ.setdefault(k.strip(), re.split(r'\s+#', v.strip(), 1)[0].strip())  # 剥离行内注释（仅空白+#）
 
 
 _load_dotenv()
 
 SENT_SPLIT = re.compile(r'(?<=[。！？!?；;])')
-WAKE_WORDS = os.environ.get('VOICE_WAKE_WORDS', '小皮').split(',')  # 唤醒词（逗号分隔多个），环境变量可配
+WAKE_WORDS = [w for w in os.environ.get('VOICE_WAKE_WORDS', '小皮').split(',') if w.strip()]  # 逗号分隔；空＝免唤醒词
 RESET_PHRASES = ['重新开始', '重置会话']  # 命中即清空会话历史（免唤醒词，子串匹配）
 BARGE_GRACE = 0.3  # TTS 开始后这段时间内忽略 VAD，防自身回声误触发
 BARGE_COOLDOWN = 1.2  # 响应开始后这段时间内不打断，防用户自己话音尾巴误触
@@ -73,7 +73,9 @@ def _rebuild_kb():
 
 
 def strip_wake(text):
-    """含唤醒词则去词返回提问，否则返回 None（未唤醒）。"""
+    """免唤醒词（WAKE_WORDS 空）直接放行；含唤醒词则去词返回提问；否则 None（未唤醒）。"""
+    if not WAKE_WORDS:
+        return text
     for w in WAKE_WORDS:
         if w in text:
             return text.replace(w, '', 1).lstrip('，。！？!?、,.；;：: ')
