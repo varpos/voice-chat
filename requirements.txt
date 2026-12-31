@@ -1,0 +1,6 @@
+fastapi
+uvicorn[standard]
+websockets
+sherpa-onnx
+edge-tts
+numpy

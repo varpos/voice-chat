@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>语音对话</title>
+<style>
+  body { font-family: sans-serif; max-width: 640px; margin: 40px auto; }
+  #dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #999; margin-right: 8px; }
+  #dot.listening { background: #2a2; } #dot.thinking { background: #ea0; } #dot.speaking { background: #28f; }
+  button { padding: 8px 24px; font-size: 16px; }
+  #log { margin-top: 16px; font-size: 13px; color: #444; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h3>与 Pi 语音对话 <span id="dot"></span><span id="state">未连接</span></h3>
+<button id="btn">开始</button>
+<div id="log"></div>
+<script>
+const $ = s => document.querySelector(s);
+const log = m => { $('#log').textContent = m + '\n' + $('#log').textContent; };
+let ws = null, ctx = null, proc = null, media = null;
+let playCtx = null, currentSrc = null, playChain = Promise.resolve(), pending = null;
+
+function setState(s) { $('#dot').className = s; $('#state').textContent = {listening:'听你说', thinking:'思考中', speaking:'说话中'}[s] || s; }
+
+function stopPlayback() {
+  if (currentSrc) { try { currentSrc.onended = null; currentSrc.stop(); } catch (e) {} currentSrc = null; }
+  if (playCtx) { try { playCtx.close(); } catch (e) {} playCtx = null; }
+  playChain = Promise.resolve();
+  pending = null;
+}
+
+function playMp3(ab) {
+  playChain = playChain.then(() => new Promise(res => {
+    const ac = playCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    const done = () => { ac.close(); if (playCtx === ac) playCtx = null; currentSrc = null; res(); };
+    ac.decodeAudioData(ab).then(buf => {
+      const src = currentSrc = ac.createBufferSource();
+      src.buffer = buf; src.connect(ac.destination);
+      src.onended = done;
+      src.start();
+    }).catch(e => { log('播放错误: ' + e); done(); });
+  }));
+  return playChain;
+}
+
+async function start() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.binaryType = 'arraybuffer';
+  ws.onmessage = async ev => {
+    if (typeof ev.data === 'string') {
+      const m = JSON.parse(ev.data);
+      if (m.type === 'state') setState(m.state);
+      else if (m.type === 'barge') { stopPlayback(); setState('listening'); }
+      else if (m.type === 'tts_begin') { setState('speaking'); log('我: ' + m.text); pending = []; }
+      else if (m.type === 'tts_end') {
+        const blob = new Blob(pending, {type: 'audio/mpeg'}); pending = null;
+        await playMp3(await blob.arrayBuffer());
+        setState('listening');
+      }
+      else if (m.type === 'user_text') log('你: ' + m.text);
+      else if (m.type === 'ignored') log('（未唤醒，忽略: ' + m.text + '）');
+    } else if (pending) pending.push(new Uint8Array(ev.data));
+  };
+  await new Promise(r => ws.onopen = r);
+  ws.onclose = () => {
+    if (!ws) return; // stop() 主动关闭已复位
+    ws = null; stopPlayback();
+    $('#btn').textContent = '开始'; setState(''); $('#state').textContent = '未连接';
+  };
+
+  media = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 }
+  });
+  ctx = new AudioContext({ sampleRate: 16000 });
+  const src = ctx.createMediaStreamSource(media);
+  proc = ctx.createScriptProcessor(4096, 1, 1);
+  src.connect(proc); proc.connect(ctx.destination);
+  proc.onaudioprocess = e => {
+    if (ws.readyState !== 1) return;
+    const f = e.inputBuffer.getChannelData(0);
+    const i16 = new Int16Array(f.length);
+    for (let i = 0; i < f.length; i++) i16[i] = Math.max(-32768, Math.min(32767, f[i] * 32767));
+    ws.send(i16.buffer);
+  };
+  setState('listening');
+}
+
+function stop() {
+  if (proc) { proc.disconnect(); proc.onaudioprocess = null; proc = null; }
+  if (media) { media.getTracks().forEach(t => t.stop()); media = null; }
+  if (ctx) { ctx.close(); ctx = null; }
+  if (ws) { ws.close(); ws = null; }
+  stopPlayback();
+  $('#btn').textContent = '开始'; setState(''); $('#state').textContent = '未连接';
+}
+
+$('#btn').onclick = async () => {
+  if (ws) { stop(); return; }
+  try { await start(); $('#btn').textContent = '停止'; }
+  catch (e) { log('启动失败: ' + e); stop(); }
+};
+</script>
+</body>
+</html>
