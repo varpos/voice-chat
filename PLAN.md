@@ -156,3 +156,10 @@ bench_llm.py 实测（2026-12-30，NVFP4 量化，enable_thinking=False）：
 - **首轮踩坑**：平均 CER 0.183——根因是录音器时序而非 ASR：2 秒准备期在 ffmpeg 启动**前**跑，dshow 设备打开有 1.5-2s 延迟，句首被吞（11/20 句句首截断，wav 头静音 ≤0.24s；开头留余量的句子 CER 全 0.000）。修复：ffmpeg 先起预热、2s 后 ▶ 提示再朗读（9cf4bfd）。
 - **干净基线（修复后重录）**：CER 0.007（19/20 句 0.000；唯一误差「到哪了→到哪儿了」为真人自然儿化插入），未断句 0，端点延迟均 0.84s（0.61-1.22s）。
 - **结论**：TTS 代理基线 0.000 vs 真人 0.007——ASR 对真人语音近乎无损，真人语音才是真基线；评估异常先排查录音侧伪影再怀疑模型。
+
+## 挂起事项（截至 2026-12-31）
+
+- **未 push**：f0f2ad0（M4-M9）起的全部本地提交（含 M10/M11 与 recorder 修复）领先 origin/master，git status 原生标 ahead。原因：github.com:443 直连超时（curl 可通但 git 不可达），用户暂缓；网络好时 `git push origin master` 补齐。
+- **刻意不入库**：gitignore＝models/ rag_store/ .venv/ samples/ eval/human/ .env audit.log __pycache__；info/exclude＝AGENTS.md 备忘录 debug_asr.py introspect.py probe_config.py。工作区无未提交项。
+- **#476 部署决策待用户**：目标机/GPU、容器内 Pi provider 落点、镜像形态（自下载 vs 预烘焙）。
+- **唤醒词现状**：免唤醒词模式（VOICE_WAKE_WORDS 留空＝直通，实测期临时，见 M10/e855897）。
