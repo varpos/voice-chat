@@ -12,6 +12,11 @@ services:
       - VOICE_WS_TOKEN=${VOICE_WS_TOKEN:-}
       - VOICE_MAX_CONNECTIONS=${VOICE_MAX_CONNECTIONS:-4}
       - VOICE_WAKE_WORDS=${VOICE_WAKE_WORDS:-小皮}
+      - RAG_ENABLED=${RAG_ENABLED:-1}
+      - RAG_SOURCES=${RAG_SOURCES:-docs,*.py}
+      - RAG_TOP_K=${RAG_TOP_K:-4}
+      - RAG_INJECT_CHARS=${RAG_INJECT_CHARS:-2000}
+      - RAG_NOTES_DIR=${RAG_NOTES_DIR:-}
     volumes:
       - ./models:/app/models  # 模型缓存：重建容器不重复下载（~660MB）
     restart: unless-stopped

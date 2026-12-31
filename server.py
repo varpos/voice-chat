@@ -19,6 +19,23 @@ from tts import LocalTts
 import rag
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_dotenv():
+    """同目录 .env 载入 os.environ（已有环境变量优先）；本地与容器双轨配置单一信源。"""
+    p = os.path.join(HERE, '.env')
+    if not os.path.exists(p):
+        return
+    with open(p, encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                k, _, v = line.partition('=')
+                os.environ.setdefault(k.strip(), v.strip())
+
+
+_load_dotenv()
+
 SENT_SPLIT = re.compile(r'(?<=[。！？!?；;])')
 WAKE_WORDS = os.environ.get('VOICE_WAKE_WORDS', '小皮').split(',')  # 唤醒词（逗号分隔多个），环境变量可配
 RESET_PHRASES = ['重新开始', '重置会话']  # 命中即清空会话历史（免唤醒词，子串匹配）

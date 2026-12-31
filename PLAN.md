@@ -131,7 +131,8 @@ bench_llm.py 实测（2026-12-30，NVFP4 量化，enable_thinking=False）：
 - **bootstrap.py**：一键 venv+依赖+模型（~660MB）；幂等（已存在且体积正常则 skip）；GitHub 直连失败自动切 gh-proxy；解包后按最小体积校验防 LFS 指针；`--models-only` 供容器复用；SINGLE_FILES 单文件项含 VAD＋bge（hf-mirror 直连，下载/校验实测通过）。
 - **Docker 产物**（本机无 Docker，未构建验证）：Dockerfile（python:3.13-slim＋Node 22＋Pi CLI）/ entrypoint.sh（模型自下载→env 生成 models.json→uvicorn）/ docker-compose.yml（models/ 卷挂载免重下）/ .env.example / .dockerignore。
 - **provider 外部可配置 URL**：Pi 走 agent dir `models.json`（providers.<name>.baseUrl＋api:openai-completions，apiKey 支持 $ENV 插值）；pi_bridge 加 `VOICE_PI_MODEL`/`VOICE_PI_PROVIDER` env（未设则走现有默认配置，向后兼容）；容器 entrypoint 从 `VOICE_LLM_BASE_URL/MODEL/API_KEY` 生成。
-- 待用户决策（#476 后置）：目标机/GPU、容器内 Pi provider 落点、镜像形态（自下载 vs 预烘焙）。
+- **部署决策（2026-12-31 用户）**：分两轨——① docker（产物就绪，未构建验证）② 目标机器直装（bootstrap.py 一键＋INSTALL.md）。余留：目标机规格/GPU、镜像形态（自下载 vs 预烘焙）待实机部署时定。
+- 本轮修复：compose 补 RAG_* env 透传缺口；.gitignore 补 .env（防密钥入库）；server 加本地 .env 加载（双轨单一信源）。
 
 ## M9 RAG 向量知识库（2026-12-31，#477，完成）
 
@@ -139,6 +140,6 @@ bench_llm.py 实测（2026-12-30，NVFP4 量化，enable_thinking=False）：
 - **调研**：Xenova/bge-small-zh-v1.5 onnx（hf-mirror 可达）：model_quantized.onnx 24MB int8 / model.onnx 94.9MB fp32 ＋ tokenizer.json/vocab.txt；dim=512；栈＝onnxruntime＋tokenizers（免 torch）。
 - **硬盘估算**：模型 24–95MB＋向量库 2KB/块（1 万块≈20MB）＋块文本≈语料体积；个人规模合计 ~50–150MB。
 - **设计**：检索注入（不工具化，保纯净会话）；rag.py（分块/embedder/store/检索）；server.py ASR 后注入，env：RAG_SOURCES/RAG_INJECT_CHARS=2000/RAG_TOP_K/RAG_ENABLED；语音指令「重建知识库」；启动后台建索引。
-- **个人笔记路径**：候选 E:/知识库/备忘录（技能清单线索），未用户确认——集成时问。
+- **个人笔记路径**：E:/知识库/备忘录（用户已确认 2026-12-31；107 个 md/txt 共 0.8MB），经 RAG_NOTES_DIR 入索引（.env 配置）。
 - **结果（2026-12-31）**：rag.py（分块/CLS 嵌入/numpy 余弦检索/CLI）＋ server 集成（注入/重建指令/启动建索引）＋ test_rag.py 端到端 ALL_PASS。建索引 266 块/1.6s（docs+*.py）；检索命中 USAGE 启动节，LLM 答「进入 voice-chat 目录」。模型 int8 24MB（hf-mirror Xenova）。
 - **待办**：个人笔记源（RAG_NOTES_DIR=E:/知识库/备忘录）待用户确认路径后启用。

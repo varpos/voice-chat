@@ -2,6 +2,7 @@ models/
 rag_store/
 .venv/
 samples/
+.env
 audit.log
 __pycache__/
 *.py[cod]

@@ -25,8 +25,8 @@ CHUNK_SIZE = int(os.environ.get('RAG_CHUNK_SIZE', '300'))
 MAX_SEQ = 512
 BATCH = 32
 ALLOW_EXT = {'.md', '.py', '.txt'}
-EXCLUDE_DIRS = {'.venv', '__pycache__', '.git', 'node_modules', 'models', 'rag_store',
-                'eval', 'samples', '.pi'}
+EXCLUDE_DIRS = {'.venv', 'venv', '__pycache__', '.git', 'node_modules', 'models', 'rag_store',
+                'eval', 'samples', '.pi', 'site-packages', 'dist-packages', '.tox'}  # 笔记目录内嵌技能 venv 库文件须排除
 
 # 句/行边界：中英句末标点 + 换行（代码按行、文档按句切）
 _SENT = re.compile(r'(?<=[。！？；;!?])|(?<=\n)')
@@ -144,7 +144,10 @@ def build_index(progress=None):
             content = open(f, encoding='utf-8', errors='replace').read()
         except OSError:
             continue
-        rel = os.path.relpath(f, HERE).replace(os.sep, '/')
+        try:
+            rel = os.path.relpath(f, HERE).replace(os.sep, '/')
+        except ValueError:  # 跨盘源（如 E: 笔记 vs D: 项目）：用绝对路径作来源标注
+            rel = f.replace(os.sep, '/')
         for c in chunk_text(content):
             texts.append(c)
             sources.append(rel)

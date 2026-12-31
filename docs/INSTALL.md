@@ -116,7 +116,8 @@ Pi 通过 agent dir 的 `models.json`（默认 `~/.pi/agent/`，`--agent-dir` �
 
 ## 4. Docker 部署（产物，未验证）
 
-> 本机无 Docker，以下产物未构建验证；部署规划后置（目标机/GPU 待决策）。
+> 部署两轨（用户决策 2026-12-31）：docker 容器（本节）／目标机器直装（上文一键引导）。
+> 本机无 Docker，以下产物未构建验证；实机部署待目标机就绪。
 
 ```bash
 cp .env.example .env   # 填外部 LLM 端点等参数
