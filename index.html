@@ -18,8 +18,33 @@
 <script>
 const $ = s => document.querySelector(s);
 const log = m => { $('#log').textContent = m + '\n' + $('#log').textContent; };
-let ws = null, ctx = null, proc = null, media = null;
+let ws = null, ctx = null, wk = null, media = null;
 let playCtx = null, currentSrc = null, playChain = Promise.resolve(), pending = null;
+
+// AudioWorklet 处理器源码（自包含，Blob 注入；float→Int16 转换在工作线程完成，主线程只收块）
+const WORKLET_SRC = `
+const BLOCK = 4096;
+class PcmWorklet extends AudioWorkletProcessor {
+  constructor() { super(); this.buf = new Float32Array(BLOCK); this.n = 0; }
+  process(inputs, outputs) {
+    const out = outputs && outputs[0];
+    if (out && out[0]) out[0].fill(0);  // 显式清零静音输出（接了 destination，防残留噪声进扬声器）
+    const ch = inputs[0] && inputs[0][0];
+    if (!ch) return true;
+    for (let i = 0; i < ch.length; i++) {
+      this.buf[this.n++] = ch[i];
+      if (this.n === BLOCK) {
+        const i16 = new Int16Array(BLOCK);
+        for (let j = 0; j < BLOCK; j++) i16[j] = Math.max(-32768, Math.min(32767, this.buf[j] * 32767));
+        this.port.postMessage(i16.buffer, [i16.buffer]);
+        this.n = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('pcm-worklet', PcmWorklet);
+`;
 
 function setState(s) { $('#dot').className = s; $('#state').textContent = {listening:'听你说', thinking:'思考中', speaking:'说话中'}[s] || s; }
 
@@ -76,20 +101,17 @@ async function start() {
   });
   ctx = new AudioContext({ sampleRate: 16000 });
   const src = ctx.createMediaStreamSource(media);
-  proc = ctx.createScriptProcessor(4096, 1, 1);
-  src.connect(proc); proc.connect(ctx.destination);
-  proc.onaudioprocess = e => {
-    if (ws.readyState !== 1) return;
-    const f = e.inputBuffer.getChannelData(0);
-    const i16 = new Int16Array(f.length);
-    for (let i = 0; i < f.length; i++) i16[i] = Math.max(-32768, Math.min(32767, f[i] * 32767));
-    ws.send(i16.buffer);
-  };
+  const blobUrl = URL.createObjectURL(new Blob([WORKLET_SRC], { type: 'application/javascript' }));
+  await ctx.audioWorklet.addModule(blobUrl);
+  URL.revokeObjectURL(blobUrl);
+  wk = new AudioWorkletNode(ctx, 'pcm-worklet');
+  wk.port.onmessage = e => { if (ws && ws.readyState === 1) ws.send(e.data); };
+  src.connect(wk); wk.connect(ctx.destination);  // 接 destination 保证 worklet 被渲染线程驱动（输出静音，无回声路径）
   setState('listening');
 }
 
 function stop() {
-  if (proc) { proc.disconnect(); proc.onaudioprocess = null; proc = null; }
+  if (wk) { wk.port.close(); wk.disconnect(); wk = null; }
   if (media) { media.getTracks().forEach(t => t.stop()); media = null; }
   if (ctx) { ctx.close(); ctx = null; }
   if (ws) { ws.close(); ws = null; }

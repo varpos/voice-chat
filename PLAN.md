@@ -142,4 +142,10 @@ bench_llm.py 实测（2026-12-30，NVFP4 量化，enable_thinking=False）：
 - **设计**：检索注入（不工具化，保纯净会话）；rag.py（分块/embedder/store/检索）；server.py ASR 后注入，env：RAG_SOURCES/RAG_INJECT_CHARS=2000/RAG_TOP_K/RAG_ENABLED；语音指令「重建知识库」；启动后台建索引。
 - **个人笔记路径**：E:/知识库/备忘录（用户已确认 2026-12-31；107 个 md/txt 共 0.8MB），经 RAG_NOTES_DIR 入索引（.env 配置）。
 - **结果（2026-12-31）**：rag.py（分块/CLS 嵌入/numpy 余弦检索/CLI）＋ server 集成（注入/重建指令/启动建索引）＋ test_rag.py 端到端 ALL_PASS。建索引 266 块/1.6s（docs+*.py）；检索命中 USAGE 启动节，LLM 答「进入 voice-chat 目录」。模型 int8 24MB（hf-mirror Xenova）。
-- **待办**：个人笔记源（RAG_NOTES_DIR=E:/知识库/备忘录）待用户确认路径后启用。
+- **待办**：无（笔记源已启用入索引：1086 块，检索命中笔记源）。
+
+## M10 前端 AudioWorklet 迁移（2026-12-31，#472，代码完成/待实测）
+
+- **迁移**：index.html 采集链路 ScriptProcessor → AudioWorklet（WORKLET_SRC 内联 Blob 注入，保单文件架构）；float→Int16 转换与 4096 帧成块在 worklet 线程完成（节奏不变，服务端无感知）；静音输出显式清零；主线程 port.onmessage 只发 WS。
+- **自检**：test_worklet.mjs（node）——语法/成块/截断钳位与旧实现一致/清零/空输入/transfer 全过；服务端冒烟 HTTP 200。
+- **待办**：用户浏览器麦克风实测（全双工对话＋barge-in）。
