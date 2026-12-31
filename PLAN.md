@@ -144,8 +144,15 @@ bench_llm.py 实测（2026-12-30，NVFP4 量化，enable_thinking=False）：
 - **结果（2026-12-31）**：rag.py（分块/CLS 嵌入/numpy 余弦检索/CLI）＋ server 集成（注入/重建指令/启动建索引）＋ test_rag.py 端到端 ALL_PASS。建索引 266 块/1.6s（docs+*.py）；检索命中 USAGE 启动节，LLM 答「进入 voice-chat 目录」。模型 int8 24MB（hf-mirror Xenova）。
 - **待办**：无（笔记源已启用入索引：1086 块，检索命中笔记源）。
 
-## M10 前端 AudioWorklet 迁移（2026-12-31，#472，代码完成/待实测）
+## M10 前端 AudioWorklet 迁移（2026-12-31，#472，完成）
 
 - **迁移**：index.html 采集链路 ScriptProcessor → AudioWorklet（WORKLET_SRC 内联 Blob 注入，保单文件架构）；float→Int16 转换与 4096 帧成块在 worklet 线程完成（节奏不变，服务端无感知）；静音输出显式清零；主线程 port.onmessage 只发 WS。
 - **自检**：test_worklet.mjs（node）——语法/成块/截断钳位与旧实现一致/清零/空输入/transfer 全过；服务端冒烟 HTTP 200。
-- **待办**：用户浏览器麦克风实测（全双工对话＋barge-in）。
+- **实测**：用户浏览器麦克风实测通过——可打断插话，TTFT 0.95-1.54s；另加免唤醒词模式（VOICE_WAKE_WORDS 留空＝直通，实测期临时，提交 ddb2c68/e855897）。
+
+## M11 真人录音评估集（2026-12-31，#473，完成）
+
+- **产物**：recorder.py（逐句引导录音：ffmpeg dshow 麦克风，16k 单声道 → eval/human/NN.wav，--only 重录指定句）＋eval_human.py（复用 eval.py 句源 SENTENCES，整段喂＋尾补 1.5s 静音触发端点，逐句 CER/端点延迟）。eval/human/ 已 gitignore（原始音频同 samples/）。
+- **首轮踩坑**：平均 CER 0.183——根因是录音器时序而非 ASR：2 秒准备期在 ffmpeg 启动**前**跑，dshow 设备打开有 1.5-2s 延迟，句首被吞（11/20 句句首截断，wav 头静音 ≤0.24s；开头留余量的句子 CER 全 0.000）。修复：ffmpeg 先起预热、2s 后 ▶ 提示再朗读（9cf4bfd）。
+- **干净基线（修复后重录）**：CER 0.007（19/20 句 0.000；唯一误差「到哪了→到哪儿了」为真人自然儿化插入），未断句 0，端点延迟均 0.84s（0.61-1.22s）。
+- **结论**：TTS 代理基线 0.000 vs 真人 0.007——ASR 对真人语音近乎无损，真人语音才是真基线；评估异常先排查录音侧伪影再怀疑模型。

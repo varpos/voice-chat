@@ -2,6 +2,7 @@ models/
 rag_store/
 .venv/
 samples/
+eval/human/
 .env
 audit.log
 __pycache__/
