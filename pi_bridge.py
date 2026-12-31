@@ -7,6 +7,8 @@ PI_CLI = os.environ.get(
     'VOICE_PI_CLI',
     r'C:/Users/dos/.pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/cli.js')
 NODE = os.environ.get('VOICE_NODE', r'C:/Program Files/nodejs/node.exe')
+MODEL = os.environ.get('VOICE_PI_MODEL')  # 外部可配置 LLM：models.json provider + 此 env
+PROVIDER = os.environ.get('VOICE_PI_PROVIDER')
 HERE = os.path.dirname(os.path.abspath(__file__))
 PERSONA = os.path.join(HERE, 'voice-persona.txt')
 
@@ -21,10 +23,15 @@ class PiBridge:
 
     async def start(self):
         # 纯净会话 agent：人设系统提示词 + 无工具/扩展/技能/MCP/上下文文件，杜绝 agent 口吻
+        args = [NODE, PI_CLI, '--mode', 'rpc', '--no-session',
+                '--system-prompt', PERSONA,
+                '-nt', '-ne', '-ns', '--no-mcp', '-nc']
+        if MODEL:
+            args += ['--model', MODEL]
+            if PROVIDER:
+                args += ['--provider', PROVIDER]
         self.proc = await asyncio.create_subprocess_exec(
-            NODE, PI_CLI, '--mode', 'rpc', '--no-session',
-            '--system-prompt', PERSONA,
-            '-nt', '-ne', '-ns', '--no-mcp', '-nc',
+            *args,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             cwd=self.cwd)
@@ -68,6 +75,14 @@ class PiBridge:
 
     async def abort(self):
         await self._send({'type': 'abort'})
+
+    async def reset(self):
+        """new_session：进程内历史原地清空（语音指令「重新开始」），进程与模型加载保留。"""
+        await self._send({'type': 'new_session'})
+        while True:
+            rec = await self._events.get()
+            if rec.get('type') == 'response' and rec.get('command') == 'new_session':
+                return bool(rec.get('success'))
 
     async def abort_and_drain(self):
         """abort 后清掉被取消轮的残留事件（message_update 无 rid 过滤，残留会污染下一轮）。

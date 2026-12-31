@@ -1,4 +1,7 @@
 models/
+rag_store/
 .venv/
+samples/
+audit.log
 __pycache__/
 *.py[cod]

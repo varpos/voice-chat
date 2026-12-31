@@ -1,5 +1,6 @@
 """流式 ASR 封装：流式 zipformer + 识别器端点检测断句（sherpa-onnx 2.0.4）。
-M1 用端点检测分段；M2 barge-in 再引入 VAD 做说话中检测。"""
+M1 用端点检测分段；M2 barge-in 再引入 VAD 做说话中检测。
+并发：识别器（权重/内存）全进程加载一次共享，每连接 new_session() 取独立流（状态隔离）。"""
 import os
 
 import sherpa_onnx
@@ -11,7 +12,9 @@ SAMPLE_RATE = 16000
 NUM_THREADS = 4
 
 
-class AsrPipeline:
+class AsrRecognizer:
+    """只加载一次的识别器；create_stream 出的流可被多会话共享解码。"""
+
     def __init__(self):
         m = os.path.join(MODEL_DIR, MODEL_SUBDIR)
         self.rec = sherpa_onnx.OnlineRecognizer.from_transducer(
@@ -22,7 +25,17 @@ class AsrPipeline:
             num_threads=NUM_THREADS,
             decoding_method='greedy_search',
             enable_endpoint_detection=True)  # rule2 试过 0.7 会句中误切（测试音频停顿>0.7s），保持默认
-        self.stream = self.rec.create_stream()
+
+    def new_session(self):
+        return AsrSession(self.rec)
+
+
+class AsrSession:
+    """单连接识别会话：独立 stream + 端点状态。"""
+
+    def __init__(self, rec):
+        self.rec = rec
+        self.stream = rec.create_stream()
 
     def feed(self, samples_f32):
         """喂 16k float32 采样；端点触发时返回整句文本，否则 None。"""
@@ -34,6 +47,21 @@ class AsrPipeline:
             self.rec.reset(self.stream)
             return t or None
         return None
+
+
+class AsrPipeline(AsrRecognizer):
+    """兼容旧 API（verify_tts/test_asr/eval 等单进程调用方）：识别器＋单会话，feed 直达该会话。"""
+
+    def __init__(self):
+        super().__init__()
+        self._session = self.new_session()
+
+    @property
+    def stream(self):
+        return self._session.stream
+
+    def feed(self, samples_f32):
+        return self._session.feed(samples_f32)
 
 
 class VadGate:

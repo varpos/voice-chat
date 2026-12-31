@@ -1,11 +1,10 @@
 """一键评估：ASR CER + 端点断句延迟 + LLM TTFT P50/P95 + VAD 误触发率。
 
-音频：20 句固定中文，缺失时用 edge-tts 合成并缓存 eval/audios/。
+音频：20 句固定中文，缺失时用本地 melo-tts 合成并缓存 eval/audios/。
 诚实标注：TTS 合成音频 = 代理指标，非真人语音（真人测试需另行采集）。
-依赖：edge-tts 需外网；ffmpeg 转 16k wav；LLM 段复用 vl-local（127.0.0.1:12345，同 bench_llm.py）。
+依赖：ffmpeg 转 16k wav；LLM 段复用 vl-local（127.0.0.1:12345，同 bench_llm.py）。
 用法：cd D:/home/voice-chat && .venv/Scripts/python eval.py
 """
-import asyncio
 import json
 import os
 import statistics
@@ -15,14 +14,12 @@ import urllib.error
 import urllib.request
 import wave
 
-import edge_tts
 import numpy as np
 
 from asr import AsrPipeline, VadGate
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AUDIOS = os.path.join(HERE, 'eval', 'audios')
-VOICE = 'zh-CN-XiaoxiaoNeural'
 FFMPEG = r'E:/app/ffmpeg-9.0.2-full_build/bin/ffmpeg.exe'
 SAMPLE_RATE = 16000
 WINDOW = 512
@@ -95,24 +92,26 @@ def read_wav_16k(path):
         return np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
 
 
-async def synth_one(i, text):
-    mp3 = os.path.join(AUDIOS, f'{i:02d}.mp3')
+def synth_one(i, text, tts):
+    pcm, sr = tts.synthesize(text)
+    tmp = os.path.join(AUDIOS, f'{i:02d}.tmp.wav')
     wav = os.path.join(AUDIOS, f'{i:02d}.wav')
-    buf = bytearray()
-    async for chunk in edge_tts.Communicate(text, VOICE).stream():
-        if chunk['type'] == 'audio':
-            buf.extend(chunk['data'])
-    with open(mp3, 'wb') as f:
-        f.write(buf)
-    subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', mp3,
+    with wave.open(tmp, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(pcm)
+    subprocess.run([FFMPEG, '-y', '-loglevel', 'error', '-i', tmp,
                     '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav], check=True)
-    os.remove(mp3)
+    os.remove(tmp)
 
 
-async def synth_missing(missing):
+def synth_missing(missing):
+    from tts import LocalTts
+    tts = LocalTts()
     for i in missing:
-        await synth_one(i, SENTENCES[i - 1])
-        print(f'  合成 {i:02d}.wav')
+        synth_one(i, SENTENCES[i - 1], tts)
+        print(f'  合成 {i:02d}.wav', flush=True)
 
 
 def run_asr_eval():
@@ -120,7 +119,7 @@ def run_asr_eval():
     cers, latencies, failed = [], [], 0
     for i, ref in enumerate(SENTENCES, 1):
         samples = read_wav_16k(os.path.join(AUDIOS, f'{i:02d}.wav'))
-        # edge-tts 尾部静音不足以触发端点检测，统一补 1.5s
+        # 合成音频尾部静音不足以触发端点检测，统一补 1.5s
         samples = np.concatenate([samples, np.zeros(int(1.5 * SAMPLE_RATE), np.float32)])
         p, gate = AsrPipeline(), VadGate()
         text, last_speech, cur = None, None, 0
@@ -224,8 +223,8 @@ def main():
     missing = [i for i in range(1, len(SENTENCES) + 1)
                if not os.path.exists(os.path.join(AUDIOS, f'{i:02d}.wav'))]
     if missing:
-        print(f'== 合成音频（edge-tts，TTS 代理指标）：{len(missing)} 句 ==')
-        asyncio.run(synth_missing(missing))
+        print(f'== 合成音频（本地 melo-tts，TTS 代理指标）：{len(missing)} 句 ==', flush=True)
+        synth_missing(missing)
     print('== ASR：CER + 端点断句延迟 ==')
     run_asr_eval()
     print('== LLM：TTFT（vl-local，关 thinking）==')

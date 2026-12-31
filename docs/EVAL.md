@@ -7,7 +7,7 @@ cd voice-chat
 .venv/Scripts/python eval.py
 ```
 
-依赖：edge-tts（需外网）、ffmpeg（mp3→16k wav，路径在 eval.py 的 FFMPEG 常量）；LLM 段需 vl-local 可达（默认 `http://127.0.0.1:12345/v1`，改 eval.py 的 LLM_BASE / LLM_MODEL 常量指向其他 OpenAI 兼容端点）。
+依赖：本地 melo-tts（models/vits-melo-tts-zh_en）、ffmpeg（44.1k→16k wav，路径在 eval.py 的 FFMPEG 常量）；LLM 段需 vl-local 可达（默认 `http://127.0.0.1:12345/v1`，改 eval.py 的 LLM_BASE / LLM_MODEL 常量指向其他 OpenAI 兼容端点）。
 
 ## 评什么
 
@@ -19,9 +19,9 @@ cd voice-chat
 
 ## 音频集（诚实声明）
 
-`eval/audios/01–20.wav` 由 edge-tts（zh-CN-XiaoxiaoNeural）合成并入库，保证评估可复现。**TTS 合成＝代理指标，非真人语音**；真人评估请自行录音替换后重跑。
+`eval/audios/01–20.wav` 入库保证评估可复现。当前缓存为 edge-tts（zh-CN-XiaoxiaoNeural）时代产物（2026-12-31 基线）；TTS 引擎已切本地 melo-tts，缺失音频自动用 melo 重合成（保留旧缓存可作跨引擎对照）。**TTS 合成＝代理指标，非真人语音**；真人评估请自行录音替换后重跑。
 
-注意：喂 ASR 前每句尾部补 1.5s 静音——edge-tts 尾部静音不足以触发识别器端点检测（不补则全部「未断句」）。
+注意：喂 ASR 前每句尾部补 1.5s 静音——合成音频尾部静音不足以触发识别器端点检测（不补则全部「未断句」）。
 
 ## 基线（2026-12-31 实测）
 

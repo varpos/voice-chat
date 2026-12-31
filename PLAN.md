@@ -83,3 +83,62 @@ bench_llm.py 实测（2026-12-30，NVFP4 量化，enable_thinking=False）：
 - 关键参数：VOICE=zh-CN-XiaoxiaoNeural；WAKE_WORDS=['小皮']；BARGE_COOLDOWN=1.2s；BARGE_GRACE=0.3s；端点 rule2 保持默认（0.7 会句中误切）
 - 已知小病：模型偶尔编日期（人设已约束，属模型波动）；噪声鲁棒出问题再调
 - 依赖：.venv（腾讯源，依赖全装）；edge-tts 需外网；models/ 已本地（流式 zipformer 双语 + silero VAD）
+
+## M4 本地 TTS 调研（2026-12-31，Tier1-1）
+
+目标：替换 edge-tts 外网依赖，私有化闭环。两条路线对比：
+
+| 维度 | sherpa-onnx（VITS/MeloTTS） | CosyVoice2-0.5B |
+|---|---|---|
+| 音质 | 一般（社区反馈偏生硬；melo-tts 相对好） | 好（LLM-based，自然度/韵律优） |
+| 速度 | 快，CPU 实时（RTF<1，Pi4 实测） | 较慢（自回归 LLM），需 GPU |
+| 资源 | 模型 163MB，CPU 即可，不占显存 | ~1.6GB 显存（BF16），依赖重（torch） |
+| 流式 | 支持（generate 边合成边播） | 支持（bi-streaming，延迟低至 150ms） |
+| 语言 | 中英（melo-tts-zh_en）/ 纯中（baker） | 中英法西日韩意俄 9 语，zero-shot |
+| 许可 | Apache-2.0 | Apache-2.0（可商用） |
+| 下载源 | GitHub releases `tts-models`（gh-proxy 可达）；HF space | HF `FunAudioLLM/CosyVoice2-0.5B`（hf-mirror 可达） |
+
+**兼容性核实**：sherpa-onnx 2.0.4（2026-12-09）PyPI 有 Windows x64 cp313 wheel，Python 3.13 ✓；项目 ASR 已用 sherpa-onnx，技术栈一致。
+
+**踩坑预警**：`vits-melo-tts-zh_en.tar.bz2` 曾出现 model.int8.onnx 是 133 字节 Git LFS 指针而非模型（PR#4572，2026-12-22 已修）；下载后须校验文件大小，防拿到 LFS 指针。
+
+**推荐**：Tier1 先用 sherpa-onnx `vits-melo-tts-zh_en`（快、轻、闭环、与 ASR 同栈），保首声延迟；音质不满意再升 CosyVoice2（Tier3，占显存、依赖重）。候选音色模型另备 `matcha-icefall-zh-baker`（纯中）对比试听。
+
+**实施记录（2026-12-31）**：`tts.py` LocalTts（OfflineTts＋melo-tts，峰值归一化 0.95——原始输出 peak~0.15 偏轻，不归一响度低于基线；CPU 合成 ~1s/句，加载 2.4s）；`server.py` push_tts 改本地合成（executor 防阻塞事件循环），推 WAV（前端 decodeAudioData 内容嗅探，Blob type 改 audio/wav）；`eval.py` 合成路径同切本地，requirements 去 edge-tts。**客观验证**（用户远程无法试听，机器自检）：3 句 ASR 回环 CER 均 4.3%（6%/0%/7%），波形非静音无削波，归一后 rms -14.6dB；edge-tts 基线因服务侧限流不可达（1006）——反证外网依赖脆弱。样本存 samples/（gitignore），待用户回来人耳复核。
+
+## M5 多轮上下文验证＋会话管理（2026-12-31，Tier1-2）
+
+- **验证**（test_multiturn.py，直驱 PiBridge）：`--no-session` 内存会话连接内多轮历史累积成立——跨轮引用（名字/喜好）全对，barge 打断后上下文完好，ALL_PASS。
+- **会话管理缺口**：长连接内无法主动清空（只能刷新）。实现轻量方案：语音指令「重新开始/重置会话」（免唤醒词，子串匹配）→ RPC `new_session` 原地清历史不重启进程；RESET 轮验证通过（清后 agent 不再记得名字）。
+- 持久化方案（--session-dir 落盘+重连续接）未做：与「纯净临时会话」设计意图冲突，需要时再议。
+- 文档同步：README/USAGE/INSTALL/EVAL 全部去 edge-tts 描述，补 melo-tts 安装与重置指令说明。
+
+## M6 并发工程＋监控（2026-12-31，Tier2-1）
+
+- **ASR 识别器共享**：asr.py 拆 AsrRecognizer（权重全进程一份）/AsrSession（每连接独立流）；旧 API AsrPipeline 兼容子类，eval/test 零改动。
+- **连接上限**：VOICE_MAX_CONNECTIONS（默认 4），满员 accept 后 1013 拒绝；/metrics 端点（active/total/utterances/barge/tts/tts_seconds）；连接关闭日志。
+- **验证**（test_concurrency.py）：本地 TTS 合成音频喂 2 个 WS 客户端同时说话 → 各自 3.8s 内拿到响应；满员拒绝 PASS。
+- **踩坑**：唤醒词「小皮」被 ASR 写成同音异体字（\u5c41≠皮）→ strip_wake 未命中→ignored，首轮测试 FAIL 真因在此非并发。唤醒词改 env VOICE_WAKE_WORDS 可配；测试改用「同学」。生产注意：melo-tts 时代唤醒词识别对同音字更敏感，真人实测留意，别名兜底。
+
+## M7 WS 鉴权＋审计日志（2026-12-31，Tier2-2）
+
+- **鉴权**：`VOICE_WS_TOKEN` 设则 WS 要求 `?token=` 匹配（不匹配 accept 后 1008 拒绝＋审计 auth_fail）；留空不鉴权（本地默认）。前端页面 URL `?token=` 透传到 WS。
+- **审计**：audit.log JSONL（gitignore）同步追加：conn_open/conn_close(含时长)/auth_fail/utterance(文本)/barge/reset(ok)；不记音频。
+- **验证**（test_auth.py）：无 token 1008 PASS / 带 token 接受 PASS / 审计事件齐 PASS，ALL_PASS。
+
+## M8 部署产物（2026-12-31，#476 前置；用户指示：部署规划后置，产物先行）
+
+- **bootstrap.py**：一键 venv+依赖+模型（~660MB）；幂等（已存在且体积正常则 skip）；GitHub 直连失败自动切 gh-proxy；解包后按最小体积校验防 LFS 指针；`--models-only` 供容器复用；SINGLE_FILES 单文件项含 VAD＋bge（hf-mirror 直连，下载/校验实测通过）。
+- **Docker 产物**（本机无 Docker，未构建验证）：Dockerfile（python:3.13-slim＋Node 22＋Pi CLI）/ entrypoint.sh（模型自下载→env 生成 models.json→uvicorn）/ docker-compose.yml（models/ 卷挂载免重下）/ .env.example / .dockerignore。
+- **provider 外部可配置 URL**：Pi 走 agent dir `models.json`（providers.<name>.baseUrl＋api:openai-completions，apiKey 支持 $ENV 插值）；pi_bridge 加 `VOICE_PI_MODEL`/`VOICE_PI_PROVIDER` env（未设则走现有默认配置，向后兼容）；容器 entrypoint 从 `VOICE_LLM_BASE_URL/MODEL/API_KEY` 生成。
+- 待用户决策（#476 后置）：目标机/GPU、容器内 Pi provider 落点、镜像形态（自下载 vs 预烘焙）。
+
+## M9 RAG 向量知识库（2026-12-31，#477，完成）
+
+- **用户决策**：知识源＝项目文档+代码+个人笔记（可能扩展别的源）；直接向量（跳 BM25）；注入预算可调、初始 2k 字；来源朗读未明确（默认不朗读，文本日志标注）。
+- **调研**：Xenova/bge-small-zh-v1.5 onnx（hf-mirror 可达）：model_quantized.onnx 24MB int8 / model.onnx 94.9MB fp32 ＋ tokenizer.json/vocab.txt；dim=512；栈＝onnxruntime＋tokenizers（免 torch）。
+- **硬盘估算**：模型 24–95MB＋向量库 2KB/块（1 万块≈20MB）＋块文本≈语料体积；个人规模合计 ~50–150MB。
+- **设计**：检索注入（不工具化，保纯净会话）；rag.py（分块/embedder/store/检索）；server.py ASR 后注入，env：RAG_SOURCES/RAG_INJECT_CHARS=2000/RAG_TOP_K/RAG_ENABLED；语音指令「重建知识库」；启动后台建索引。
+- **个人笔记路径**：候选 E:/知识库/备忘录（技能清单线索），未用户确认——集成时问。
+- **结果（2026-12-31）**：rag.py（分块/CLS 嵌入/numpy 余弦检索/CLI）＋ server 集成（注入/重建指令/启动建索引）＋ test_rag.py 端到端 ALL_PASS。建索引 266 块/1.6s（docs+*.py）；检索命中 USAGE 启动节，LLM 答「进入 voice-chat 目录」。模型 int8 24MB（hf-mirror Xenova）。
+- **待办**：个人笔记源（RAG_NOTES_DIR=E:/知识库/备忘录）待用户确认路径后启用。

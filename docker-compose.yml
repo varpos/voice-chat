@@ -1,0 +1,17 @@
+# voice-chat 部署（产物：本机无 Docker，未构建验证；部署目标/参数后定，见 PLAN.md）
+# 必填环境变量写 .env（参照 .env.example）
+services:
+  voice-chat:
+    build: .
+    ports:
+      - "${VOICE_PORT:-8765}:8765"
+    environment:
+      - VOICE_LLM_BASE_URL=${VOICE_LLM_BASE_URL:?在 .env 设置外部 LLM 端点}
+      - VOICE_LLM_MODEL=${VOICE_LLM_MODEL:?在 .env 设置模型 ID}
+      - VOICE_LLM_API_KEY=${VOICE_LLM_API_KEY:-}
+      - VOICE_WS_TOKEN=${VOICE_WS_TOKEN:-}
+      - VOICE_MAX_CONNECTIONS=${VOICE_MAX_CONNECTIONS:-4}
+      - VOICE_WAKE_WORDS=${VOICE_WAKE_WORDS:-小皮}
+    volumes:
+      - ./models:/app/models  # 模型缓存：重建容器不重复下载（~660MB）
+    restart: unless-stopped

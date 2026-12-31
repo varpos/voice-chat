@@ -30,7 +30,7 @@ function stopPlayback() {
   pending = null;
 }
 
-function playMp3(ab) {
+function playAudio(ab) {
   playChain = playChain.then(() => new Promise(res => {
     const ac = playCtx = new (window.AudioContext || window.webkitAudioContext)();
     if (ac.state === 'suspended') ac.resume();
@@ -46,7 +46,8 @@ function playMp3(ab) {
 }
 
 async function start() {
-  ws = new WebSocket(`ws://${location.host}/ws`);
+  const tok = new URLSearchParams(location.search).get('token');  // 页面 URL 带 ?token= 时透传给 WS（服务端 VOICE_WS_TOKEN 鉴权）
+  ws = new WebSocket(`ws://${location.host}/ws${tok ? '?token=' + encodeURIComponent(tok) : ''}`);
   ws.binaryType = 'arraybuffer';
   ws.onmessage = async ev => {
     if (typeof ev.data === 'string') {
@@ -55,8 +56,8 @@ async function start() {
       else if (m.type === 'barge') { stopPlayback(); setState('listening'); }
       else if (m.type === 'tts_begin') { setState('speaking'); log('我: ' + m.text); pending = []; }
       else if (m.type === 'tts_end') {
-        const blob = new Blob(pending, {type: 'audio/mpeg'}); pending = null;
-        await playMp3(await blob.arrayBuffer());
+        const blob = new Blob(pending, {type: 'audio/wav'}); pending = null;
+        await playAudio(await blob.arrayBuffer());
         setState('listening');
       }
       else if (m.type === 'user_text') log('你: ' + m.text);
